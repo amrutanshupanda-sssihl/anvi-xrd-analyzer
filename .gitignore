@@ -1,0 +1,17 @@
+# Cache and compiled files
+__pycache__/
+*.pyc
+*.pyo
+.xrd_cache/
+
+# Large model/database files (optional — remove these lines if you want to include them)
+xrd_database.pkl
+xrd_model.pkl
+
+# Python virtual environment
+venv/
+env/
+
+# OS files
+.DS_Store
+Thumbs.db
