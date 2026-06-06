@@ -202,13 +202,21 @@ python run.py
 
 ## Screenshots
 
-> *Add screenshots of your app here*
->
-> Tip: Press `Win + Shift + S` to screenshot, then drag the image into this folder and reference it:
-> ```
-> ![Home](screenshots/home.png)
-> ![Phase ID](screenshots/phase_id.png)
-> ```
+Peak detection 
+
+<img width="1919" height="910" alt="Screenshot 2026-03-16 105016" src="https://github.com/user-attachments/assets/7bd68e62-2b83-4d0b-bf9c-a4036dfbe866" />  
+
+
+<img width="1915" height="911" alt="Screenshot 2026-03-16 104842" src="https://github.com/user-attachments/assets/68a004a0-fcb4-4022-8173-bc1c39f42e01" />
+
+
+<img width="1919" height="907" alt="Screenshot 2026-03-16 104746" src="https://github.com/user-attachments/assets/6b95a248-ba73-4268-843d-f3dc50e1eab9" /> 
+
+
+Home Tab 
+
+<img width="1919" height="912" alt="Screenshot 2026-04-09 171452" src="https://github.com/user-attachments/assets/b2c9a24f-5c0d-4e93-9f10-2bbb55eefc13" />  
+
 
 ---
 
