@@ -257,6 +257,7 @@ tr:hover td{background:rgba(0,113,227,0.025)}
   <button class="nav-pill" onclick="goTo('match')">Pattern Match</button>
   <button class="nav-pill" onclick="goTo('database')">Database</button>
   <button class="nav-pill" onclick="goTo('query')">Live Query</button>
+  <button class="nav-pill" onclick="goTo('cif')">CIF Analysis</button>
 </nav>
 
 <!-- HERO -->
@@ -794,6 +795,230 @@ tr:hover td{background:rgba(0,113,227,0.025)}
     </div>
   </div>
 
+
+  <!-- CIF ANALYSIS -->
+  <div class="section" id="sec-cif">
+    <div class="section-inner">
+      <div class="section-header">
+        <div class="section-tag">🔬 Structure Analysis</div>
+        <h2 class="section-title">CIF + XRDML Analysis</h2>
+        <p class="section-desc">Upload your experimental XRDML data alongside a reference CIF file. ANVI computes the theoretical XRD pattern from the crystal structure and quantifies how well your data matches, with full Miller index (hkl) assignment.</p>
+      </div>
+
+      <!-- Requirements notice -->
+      <div class="notice info mb16">
+        <span class="notice-ico">ℹ️</span>
+        <div>Requires <code style="font-family:var(--mono);font-size:12px;background:rgba(0,113,227,0.08);padding:2px 6px;border-radius:4px;">pip install pymatgen</code> for CIF processing. XRDML files come from PANalytical/Malvern instruments. CSV/TXT two-column files also accepted as experimental input.</div>
+      </div>
+
+      <div class="g2 mb16">
+        <!-- Upload card -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-icon ci-blue">📂</div>
+            <div><div class="card-sup">Step 1</div><div class="card-ttl">Upload Files</div></div>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:18px;">
+
+            <!-- XRDML upload zone -->
+            <div>
+              <label class="lbl" style="margin-bottom:8px;display:block;">Experimental Data <span style="color:var(--text-4);font-weight:400;">(XRDML, CSV, TXT, DAT)</span></label>
+              <div id="xrdmlDropZone" class="upload-zone" onclick="document.getElementById('xrdmlInput').click()"
+                   ondragover="event.preventDefault();this.classList.add('drag-over')"
+                   ondragleave="this.classList.remove('drag-over')"
+                   ondrop="handleCifDrop(event,'xrdml')">
+                <div class="upload-icon" id="xrdmlIcon">📡</div>
+                <div class="upload-title" id="xrdmlTitle">Drop XRDML file here</div>
+                <div class="upload-sub" id="xrdmlSub">or click to browse — .xrdml .csv .txt .dat</div>
+              </div>
+              <input type="file" id="xrdmlInput" accept=".xrdml,.csv,.txt,.dat,.xy" style="display:none"
+                     onchange="cifFileSelected(this,'xrdml')">
+            </div>
+
+            <!-- CIF upload zone -->
+            <div>
+              <label class="lbl" style="margin-bottom:8px;display:block;">Reference CIF File <span style="color:var(--text-4);font-weight:400;">(Crystallographic Information File)</span></label>
+              <div id="cifDropZone" class="upload-zone" onclick="document.getElementById('cifInput').click()"
+                   ondragover="event.preventDefault();this.classList.add('drag-over')"
+                   ondragleave="this.classList.remove('drag-over')"
+                   ondrop="handleCifDrop(event,'cif')">
+                <div class="upload-icon" id="cifIcon">🔷</div>
+                <div class="upload-title" id="cifTitle">Drop CIF file here</div>
+                <div class="upload-sub" id="cifSub">or click to browse — .cif</div>
+              </div>
+              <input type="file" id="cifInput" accept=".cif" style="display:none"
+                     onchange="cifFileSelected(this,'cif')">
+            </div>
+          </div>
+
+          <div class="card-body" style="padding-top:0;">
+            <div class="field">
+              <label class="lbl">Peak Matching Tolerance (°)</label>
+              <div style="display:flex;align-items:center;gap:14px;">
+                <input type="range" id="cifTolerance" min="0.1" max="1.0" step="0.05" value="0.3"
+                       style="flex:1;" oninput="document.getElementById('cifTolVal').textContent=this.value+'°'">
+                <span id="cifTolVal" style="font-family:var(--mono);font-size:14px;font-weight:600;color:var(--blue);min-width:42px;">0.3°</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-4);margin-top:4px;">Smaller = stricter match. Typical XRD instruments: 0.2–0.5°</div>
+            </div>
+          </div>
+
+          <div class="card-footer">
+            <button class="btn btn-primary w-full" id="cifRunBtn" onclick="runCifAnalysis()" disabled>
+              🔬 Analyze & Match
+            </button>
+          </div>
+        </div>
+
+        <!-- Info card -->
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-icon ci-green">📊</div>
+              <div><div class="card-sup">What you get</div><div class="card-ttl">Analysis Output</div></div>
+            </div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;gap:10px;align-items:flex-start;">
+                <span style="color:var(--green);font-size:16px;">✓</span>
+                <div><div style="font-size:13px;font-weight:600;">Match Percentage</div><div style="font-size:12px;color:var(--text-3);">Count-based and intensity-weighted scores</div></div>
+              </div>
+              <div style="display:flex;gap:10px;align-items:flex-start;">
+                <span style="color:var(--green);font-size:16px;">✓</span>
+                <div><div style="font-size:13px;font-weight:600;">Miller Indices (hkl)</div><div style="font-size:12px;color:var(--text-3);">Each identified peak labelled with its (h k l) reflection</div></div>
+              </div>
+              <div style="display:flex;gap:10px;align-items:flex-start;">
+                <span style="color:var(--green);font-size:16px;">✓</span>
+                <div><div style="font-size:13px;font-weight:600;">Overlay Plot</div><div style="font-size:12px;color:var(--text-3);">Experimental vs. theoretical with residual panel</div></div>
+              </div>
+              <div style="display:flex;gap:10px;align-items:flex-start;">
+                <span style="color:var(--green);font-size:16px;">✓</span>
+                <div><div style="font-size:13px;font-weight:600;">Peak Position Residuals</div><div style="font-size:12px;color:var(--text-3);">Δ2θ for each matched peak — colour coded by error</div></div>
+              </div>
+              <div style="display:flex;gap:10px;align-items:flex-start;">
+                <span style="color:var(--green);font-size:16px;">✓</span>
+                <div><div style="font-size:13px;font-weight:600;">PNG Export</div><div style="font-size:12px;color:var(--text-3);">High-resolution 200 DPI image for publication</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-icon" style="background:rgba(255,149,0,0.1);color:var(--orange);">📁</div>
+              <div><div class="card-sup">Where to get CIF files</div><div class="card-ttl">Free Sources</div></div>
+            </div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
+              <div style="padding:10px 14px;background:var(--bg);border-radius:var(--r-sm);border:1px solid var(--border);">
+                <div style="font-weight:600;margin-bottom:2px;">COD</div>
+                <div style="color:var(--text-3);">crystallography.net/cod — search by formula</div>
+              </div>
+              <div style="padding:10px 14px;background:var(--bg);border-radius:var(--r-sm);border:1px solid var(--border);">
+                <div style="font-weight:600;margin-bottom:2px;">ICSD (free preview)</div>
+                <div style="color:var(--text-3);">icsd.products.fiz-karlsruhe.de</div>
+              </div>
+              <div style="padding:10px 14px;background:var(--bg);border-radius:var(--r-sm);border:1px solid var(--border);">
+                <div style="font-weight:600;margin-bottom:2px;">Materials Project</div>
+                <div style="color:var(--text-3);">materialsproject.org → download CIF from any entry</div>
+              </div>
+              <div style="padding:10px 14px;background:var(--bg);border-radius:var(--r-sm);border:1px solid var(--border);">
+                <div style="font-weight:600;margin-bottom:2px;">AMCSD</div>
+                <div style="color:var(--text-3);">rruff.geo.arizona.edu/AMS/amcsd.php</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result card (hidden until analysis runs) -->
+      <div id="cifResultCard" style="display:none;">
+
+        <!-- Match score hero -->
+        <div class="card mb16">
+          <div class="card-body">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
+              <div class="stat">
+                <div class="stat-lbl">Match Score</div>
+                <div class="stat-val green" id="cifMatchPct" style="font-size:42px;">—</div>
+                <div style="font-size:11px;color:var(--text-4);margin-top:4px;">Peak count based</div>
+              </div>
+              <div class="stat">
+                <div class="stat-lbl">Intensity-Weighted</div>
+                <div class="stat-val blue" id="cifWMatchPct" style="font-size:36px;">—</div>
+                <div style="font-size:11px;color:var(--text-4);margin-top:4px;">By peak intensity</div>
+              </div>
+              <div class="stat">
+                <div class="stat-lbl">Peaks Matched</div>
+                <div class="stat-val" id="cifMatchedN" style="font-size:36px;">—</div>
+                <div style="font-size:11px;color:var(--text-4);margin-top:4px;" id="cifMatchedDenom"></div>
+              </div>
+              <div class="stat">
+                <div class="stat-lbl">Phase (CIF)</div>
+                <div class="stat-val" id="cifFormula" style="font-size:22px;letter-spacing:-0.5px;">—</div>
+                <div style="font-size:11px;color:var(--text-4);margin-top:4px;" id="cifSpaceGroup"></div>
+              </div>
+            </div>
+
+            <!-- Match quality bar -->
+            <div style="margin-bottom:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-3);margin-bottom:6px;">
+                <span>Match quality</span><span id="cifMatchLabel">—</span>
+              </div>
+              <div style="height:8px;background:var(--bg);border-radius:100px;overflow:hidden;border:1px solid var(--border);">
+                <div id="cifMatchBar" style="height:100%;border-radius:100px;transition:width 0.6s var(--ease);background:var(--green);width:0%"></div>
+              </div>
+            </div>
+
+            <!-- Export button -->
+            <div style="display:flex;justify-content:flex-end;margin-top:16px;">
+              <a id="cifExportBtn" href="/api/export-cif-plot" target="_blank"
+                 class="btn btn-secondary btn-sm" style="gap:6px;">
+                ⬇ Export PNG (200 DPI)
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Plot -->
+        <div class="card mb16">
+          <div class="card-header">
+            <div class="card-icon ci-blue">📈</div>
+            <div><div class="card-sup">Visual Comparison</div><div class="card-ttl">Experimental vs Reference CIF</div></div>
+          </div>
+          <div class="card-body">
+            <div id="cifPlotArea" class="plot-area"></div>
+          </div>
+        </div>
+
+        <!-- hkl table -->
+        <div class="card mb16">
+          <div class="card-header">
+            <div class="card-icon ci-green">✅</div>
+            <div><div class="card-sup">Identified Reflections</div><div class="card-ttl">Matched Peaks with Miller Indices</div></div>
+          </div>
+          <div class="card-body">
+            <div class="tbl-wrap" id="cifMatchedTable"></div>
+          </div>
+        </div>
+
+        <!-- Unmatched table -->
+        <div class="card" id="cifUnmatchedCard" style="display:none;">
+          <div class="card-header">
+            <div class="card-icon" style="background:rgba(255,59,48,0.08);color:var(--red);">⚠️</div>
+            <div><div class="card-sup">Not Found in Experimental Data</div><div class="card-ttl">Unmatched Reference Peaks</div></div>
+          </div>
+          <div class="card-body">
+            <div class="notice warning" style="margin-bottom:14px;">
+              <span class="notice-ico">💡</span>
+              <span>These theoretical peaks have no corresponding experimental peak within the tolerance window. Possible reasons: preferred orientation, low intensity below detection, impurity, or instrument range limits.</span>
+            </div>
+            <div class="tbl-wrap" id="cifUnmatchedTable"></div>
+          </div>
+        </div>
+
+      </div><!-- /cifResultCard -->
+
+    </div>
+  </div>
+
 </div><!-- end app-body -->
 
 <script>
@@ -801,7 +1026,7 @@ const BACKEND=window.BACKEND_URL||'http://localhost:5050';
 const API=BACKEND+'/api';
 
 // ─── NAV ──────────────────────────────────────────────────────────
-const SECS={home:'heroSection',data:'sec-data',peaks:'sec-peaks',ml:'sec-ml',match:'sec-match',database:'sec-database',query:'sec-query'};
+const SECS={home:'heroSection',data:'sec-data',peaks:'sec-peaks',ml:'sec-ml',match:'sec-match',database:'sec-database',query:'sec-query',cif:'sec-cif'};
 function goTo(key){
   document.getElementById('heroSection').style.display=(key==='home')?'flex':'none';
   Object.entries(SECS).forEach(([k,id])=>{
@@ -1139,6 +1364,128 @@ function setNotice(id,msg,type){
   const el=document.getElementById(id);if(!el)return;
   el.className=`notice ${type}`;el.classList.remove('hidden');
   el.innerHTML=`<span class="notice-ico">${icons[type]}</span><span>${msg}</span>`;
+}
+
+
+// ─── CIF ANALYSIS ────────────────────────────────────────────────
+let cifFiles = {xrdml: null, cif: null};
+
+function handleCifDrop(e, type){
+  e.preventDefault();
+  const zone = document.getElementById(type==='xrdml'?'xrdmlDropZone':'cifDropZone');
+  if(zone) zone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if(f){ cifFiles[type]=f; updateCifZone(type, f.name); checkCifReady(); }
+}
+
+function cifFileSelected(input, type){
+  const f = input.files[0];
+  if(f){ cifFiles[type]=f; updateCifZone(type, f.name); checkCifReady(); }
+}
+
+function updateCifZone(type, name){
+  const icon  = document.getElementById(type==='xrdml'?'xrdmlIcon':'cifIcon');
+  const title = document.getElementById(type==='xrdml'?'xrdmlTitle':'cifTitle');
+  const sub   = document.getElementById(type==='xrdml'?'xrdmlSub':'cifSub');
+  if(icon)  icon.textContent  = '✅';
+  if(title) title.textContent = name;
+  if(sub)   sub.textContent   = 'File ready — click Analyze to run';
+}
+
+function checkCifReady(){
+  const btn = document.getElementById('cifRunBtn');
+  if(btn) btn.disabled = !(cifFiles.xrdml && cifFiles.cif);
+}
+
+async function runCifAnalysis(){
+  if(!cifFiles.xrdml || !cifFiles.cif){ toast('Please upload both files first','warning'); return; }
+  loading(true,'Parsing files and matching peaks…');
+  try{
+    const tol = document.getElementById('cifTolerance').value;
+    const fd  = new FormData();
+    fd.append('xrdml_file', cifFiles.xrdml);
+    fd.append('cif_file',   cifFiles.cif);
+    fd.append('tolerance',  tol);
+    const r = await fetch(API+'/analyze-cif-xrdml', {method:'POST', body:fd});
+    const d = await r.json();
+    if(d.error) throw new Error(d.error);
+    showCifResult(d);
+    toast('Analysis complete — '+d.match_pct+'% match','success');
+  }catch(e){ toast(e.message,'error'); }
+  finally{ loading(false); }
+}
+
+function showCifResult(d){
+  const rc = document.getElementById('cifResultCard');
+  if(rc) rc.style.display='block';
+
+  const set = (id,v) => { const el=document.getElementById(id); if(el) el.textContent=v; };
+  set('cifMatchPct',   d.match_pct+'%');
+  set('cifWMatchPct',  d.weighted_match_pct+'%');
+  set('cifMatchedN',   d.n_matched);
+  set('cifMatchedDenom', 'of '+d.n_theo_peaks+' reference peaks');
+  set('cifFormula',    d.formula);
+  set('cifSpaceGroup', d.space_group);
+
+  const bar   = document.getElementById('cifMatchBar');
+  const label = document.getElementById('cifMatchLabel');
+  const pct   = d.match_pct;
+  if(bar) bar.style.width = Math.min(pct,100)+'%';
+  if(pct >= 80){
+    if(bar) bar.style.background='var(--green)';
+    if(label){ label.textContent='Excellent match'; label.style.color='var(--green)'; }
+  } else if(pct >= 55){
+    if(bar) bar.style.background='var(--orange)';
+    if(label){ label.textContent='Good match'; label.style.color='var(--orange)'; }
+  } else if(pct >= 30){
+    if(bar) bar.style.background='#e3b341';
+    if(label){ label.textContent='Partial match'; label.style.color='#e3b341'; }
+  } else {
+    if(bar) bar.style.background='var(--red)';
+    if(label){ label.textContent='Poor match — wrong phase?'; label.style.color='var(--red)'; }
+  }
+
+  const plotArea = document.getElementById('cifPlotArea');
+  if(d.plot && plotArea){
+    plotArea.innerHTML='<img src="data:image/png;base64,'+d.plot+'" style="width:100%;border-radius:var(--r-sm);">';
+  }
+
+  const mtbl = document.getElementById('cifMatchedTable');
+  if(mtbl){
+    if(d.matched_peaks && d.matched_peaks.length > 0){
+      const rows = d.matched_peaks
+        .sort((a,b)=>a.theo_2theta-b.theo_2theta)
+        .map(m=>'<tr>'
+          +'<td class="mono-cell" style="font-weight:700;color:var(--blue);">'+m.hkl_str+'</td>'
+          +'<td class="mono-cell">'+m.theo_2theta.toFixed(3)+'°</td>'
+          +'<td class="mono-cell">'+m.exp_2theta.toFixed(3)+'°</td>'
+          +'<td class="mono-cell" style="color:'+(Math.abs(m.delta_2theta)<0.1?'var(--green)':Math.abs(m.delta_2theta)<0.2?'var(--orange)':'var(--red)')+';">'
+          +(m.delta_2theta>0?'+':'')+m.delta_2theta.toFixed(3)+'°</td>'
+          +'<td class="mono-cell">'+m.theo_intensity.toFixed(1)+'</td>'
+          +'</tr>').join('');
+      mtbl.innerHTML='<table><thead><tr><th>hkl</th><th>2θ Reference</th><th>2θ Experimental</th><th>Δ2θ</th><th>Ref. Intensity</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    } else {
+      mtbl.innerHTML='<div style="text-align:center;padding:24px;color:var(--text-4);">No peaks matched within tolerance</div>';
+    }
+  }
+
+  const ucard = document.getElementById('cifUnmatchedCard');
+  const utbl  = document.getElementById('cifUnmatchedTable');
+  if(d.unmatched_peaks && d.unmatched_peaks.length > 0 && ucard && utbl){
+    ucard.style.display='block';
+    const urows = d.unmatched_peaks
+      .sort((a,b)=>b.theo_intensity-a.theo_intensity)
+      .map(p=>'<tr>'
+        +'<td class="mono-cell" style="font-weight:700;color:var(--red);">'+p.hkl_str+'</td>'
+        +'<td class="mono-cell">'+p.theo_2theta.toFixed(3)+'°</td>'
+        +'<td class="mono-cell">'+p.theo_intensity.toFixed(1)+'</td>'
+        +'</tr>').join('');
+    utbl.innerHTML='<table><thead><tr><th>hkl</th><th>2θ Reference</th><th>Ref. Intensity</th></tr></thead><tbody>'+urows+'</tbody></table>';
+  } else if(ucard){
+    ucard.style.display='none';
+  }
+
+  if(rc) rc.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
 // ─── INIT ─────────────────────────────────────────────────────────
