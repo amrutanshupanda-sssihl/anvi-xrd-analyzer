@@ -63,7 +63,8 @@ state = {
         'peak_scorer': None, 'peak_scaler': None,
         'common_grid': None,
     },
-    'model_meta': {}
+    'model_meta': {},
+    'last_cif_analysis': None
 }
 
 # ─── Startup: load persisted database and model ───────────────────
@@ -187,6 +188,18 @@ def save_model_to_disk(model_data):
         pickle.dump(model_data, f)
 
 # ─── CORS ─────────────────────────────────────────────────────────
+@app.errorhandler(500)
+def handle_500(e):
+    import traceback
+    traceback.print_exc()
+    return jsonify({'error': f'Server error: {str(e)}'}), 500
+
+@app.errorhandler(Exception)
+def handle_exception(e):
+    import traceback
+    traceback.print_exc()
+    return jsonify({'error': str(e)}), 500
+
 @app.after_request
 def add_cors(r):
     r.headers['Access-Control-Allow-Origin'] = '*'
@@ -222,7 +235,7 @@ def upload_xrd():
         if not file: return jsonify({'error': 'No file provided'}), 400
         content = file.read().decode('utf-8')
         df = None
-        for sep in [',','\t',' ',';']:
+        for sep in [',', '	', ' ', ';']:
             try:
                 df = pd.read_csv(StringIO(content), sep=sep, skip_blank_lines=True,
                                  comment='#', engine='python')
@@ -700,6 +713,287 @@ def query_mp():
         return jsonify({'success':True,'added':added,'results':results_info,'db_count':len(state['database']['patterns'])})
     except Exception as e:
         return jsonify({'error':str(e)}), 500
+
+
+# ─── CIF + XRDML Analysis ─────────────────────────────────────────
+def parse_xrdml(file_content):
+    """Parse PANalytical XRDML format (XML). Returns (two_theta, intensity)."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(file_content)
+    except ET.ParseError as e:
+        raise ValueError(f"Invalid XRDML XML: {e}")
+
+    def strip_ns(tag):
+        return tag.split('}')[-1] if '}' in tag else tag
+
+    def find_all(node, tag):
+        return [c for c in node.iter() if strip_ns(c.tag) == tag]
+
+    intensity_nodes = find_all(root, 'intensities')
+    if not intensity_nodes:
+        raise ValueError("No <intensities> element found in XRDML file.")
+    raw_counts = intensity_nodes[0].text.strip().split()
+    intensity = np.array([float(x) for x in raw_counts])
+
+    # Try to get 2theta range from startPosition/endPosition
+    pos_nodes = find_all(root, 'positions')
+    start_2t = end_2t = None
+    for pn in pos_nodes:
+        axis = pn.get('axis','')
+        if '2Theta' in axis or 'Theta' in axis or '2theta' in axis:
+            sp = find_all(pn, 'startPosition')
+            ep = find_all(pn, 'endPosition')
+            if sp and ep:
+                start_2t = float(sp[0].text.strip())
+                end_2t   = float(ep[0].text.strip())
+                break
+
+    # Fallback: listPositions
+    if start_2t is None:
+        list_pos = find_all(root, 'listPositions')
+        if list_pos:
+            vals = [float(x) for x in list_pos[0].text.strip().split()]
+            if len(vals) == len(intensity):
+                two_theta = np.array(vals)
+                return two_theta, intensity
+
+    if start_2t is None:
+        raise ValueError("Could not determine 2theta range from XRDML file.")
+
+    two_theta = np.linspace(start_2t, end_2t, len(intensity))
+
+    ct_nodes = find_all(root, 'commonCountingTime')
+    if ct_nodes:
+        try:
+            ct = float(ct_nodes[0].text.strip())
+            if ct > 0:
+                intensity = intensity / ct
+        except Exception:
+            pass
+
+    mask = np.isfinite(two_theta) & np.isfinite(intensity) & (intensity >= 0)
+    return two_theta[mask], intensity[mask]
+
+
+def compute_theoretical_from_cif(cif_content):
+    """Compute theoretical XRD pattern from CIF content using pymatgen."""
+    if not HAS_PYMATGEN:
+        raise RuntimeError("pymatgen not installed. Run: pip install pymatgen")
+    import tempfile
+    from pymatgen.core.structure import Structure
+    from pymatgen.analysis.diffraction.xrd import XRDCalculator
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.cif', delete=False,
+                                     encoding='utf-8', errors='ignore') as tmp:
+        tmp.write(cif_content); tmp_path = tmp.name
+    try:
+        structure = Structure.from_file(tmp_path)
+        calc = XRDCalculator(wavelength='CuKa')
+        pattern = calc.get_pattern(structure)
+        hkl_list = []
+        for hkl_grp in pattern.hkls:
+            best = max(hkl_grp, key=lambda h: h['multiplicity'])
+            hkl_list.append(best['hkl'])
+        return {
+            'two_theta':   np.array(pattern.x),
+            'intensity':   np.array(pattern.y),
+            'hkls':        hkl_list,
+            'formula':     structure.composition.reduced_formula,
+            'space_group': str(structure.get_space_group_info()),
+            'n_atoms':     len(structure),
+        }
+    finally:
+        os.unlink(tmp_path)
+
+
+def match_peaks_cif(exp_2t, exp_int, theo_2t, theo_int, theo_hkls, tolerance=0.3):
+    """Match experimental peaks against theoretical positions."""
+    norm_exp = exp_int / max(np.max(exp_int), 1e-9)
+    exp_peak_idx, _ = find_peaks(norm_exp, prominence=0.03, distance=5)
+    exp_peak_2t  = exp_2t[exp_peak_idx]
+    exp_peak_int = exp_int[exp_peak_idx]
+
+    theo_sort  = np.argsort(theo_int)[::-1]
+    theo_2t_s  = theo_2t[theo_sort]
+    theo_int_s = theo_int[theo_sort]
+    theo_hkl_s = [theo_hkls[i] for i in theo_sort] if theo_hkls else [None]*len(theo_2t)
+
+    matched, unmatched_theo, used_exp = [], [], set()
+    for t2, ti, hkl in zip(theo_2t_s, theo_int_s, theo_hkl_s):
+        diffs = np.abs(exp_peak_2t - t2)
+        cands = [(d,j) for j,d in enumerate(diffs) if d <= tolerance and j not in used_exp]
+        hkl_str = f"({int(hkl[0])} {int(hkl[1])} {int(hkl[2])})" if hkl is not None else '?'
+        if cands:
+            bd, bj = min(cands, key=lambda x: x[0])
+            used_exp.add(bj)
+            matched.append({'theo_2theta':float(t2),'exp_2theta':float(exp_peak_2t[bj]),
+                'delta_2theta':float(exp_peak_2t[bj]-t2),'theo_intensity':float(ti),
+                'exp_intensity':float(exp_peak_int[bj]),'hkl':list(hkl) if hkl else None,
+                'hkl_str':hkl_str})
+        else:
+            unmatched_theo.append({'theo_2theta':float(t2),'theo_intensity':float(ti),
+                'hkl':list(hkl) if hkl else None,'hkl_str':hkl_str})
+
+    n_top = min(20, len(theo_2t_s))
+    match_pct = (len(matched) / max(n_top, 1)) * 100
+    total_ti  = float(np.sum(theo_int_s[:n_top]))
+    matched_ti = sum(m['theo_intensity'] for m in matched[:n_top])
+    w_match_pct = (matched_ti / max(total_ti, 1e-9)) * 100
+    return {'matched':matched,'unmatched_theoretical':unmatched_theo,
+            'n_exp_peaks':len(exp_peak_idx),'n_theo_peaks':len(theo_2t),
+            'n_matched':len(matched),'match_pct':round(match_pct,1),
+            'weighted_match_pct':round(w_match_pct,1),
+            'exp_peaks_2t':exp_peak_2t.tolist(),'exp_peaks_int':exp_peak_int.tolist()}
+
+
+def make_cif_plot(exp_2t, exp_int, theo_2t, theo_int, match_result,
+                  formula, match_pct, filename='', high_res=False):
+    """Generate overlay comparison plot, return base64 PNG."""
+    dpi = 200 if high_res else 120
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 8),
+                                   gridspec_kw={'height_ratios':[3,1],'hspace':0.38})
+    norm_exp  = exp_int  / max(np.max(exp_int),  1e-9)
+    norm_theo = theo_int / max(np.max(theo_int), 1e-9)
+
+    ax1.plot(exp_2t, norm_exp, color='#58a6ff', linewidth=1.3, alpha=0.9,
+             label=f'Experimental ({filename})', zorder=3)
+    ax1.fill_between(exp_2t, norm_exp, alpha=0.06, color='#58a6ff')
+    for t2, ti in zip(theo_2t, norm_theo):
+        ax1.vlines(t2, 0, ti*0.9, color='#f85149', linewidth=1.0, alpha=0.7, zorder=2)
+    ax1.plot([], [], color='#f85149', linewidth=1.5, label=f'Reference CIF ({formula})')
+    for m in match_result['matched']:
+        ax1.axvline(m['exp_2theta'], color='#3fb950', linewidth=0.8, alpha=0.45, linestyle='--')
+    top8 = sorted(match_result['matched'], key=lambda x:-x['theo_intensity'])[:8]
+    for m in top8:
+        y_pos = float(np.interp(m['exp_2theta'], exp_2t, norm_exp)) + 0.05
+        ax1.annotate(m['hkl_str'], xy=(m['exp_2theta'], y_pos),
+                     fontsize=6.5, ha='center', color='#e3b341',
+                     fontweight='600', fontfamily='monospace')
+    ax1.set_xlim(exp_2t[0], exp_2t[-1]); ax1.set_ylim(-0.05, 1.3)
+    ax1.set_xlabel('2θ (degrees)', fontsize=11); ax1.set_ylabel('Normalized Intensity', fontsize=11)
+    ax1.set_title(f'XRD vs CIF Reference  |  Match: {match_pct}%  |  '
+                  f'{match_result["n_matched"]}/{match_result["n_theo_peaks"]} peaks identified',
+                  fontsize=11, fontweight='700', pad=12)
+    ax1.legend(loc='upper right', facecolor='#21262d', edgecolor='#444',
+               labelcolor='#e6edf3', fontsize=9)
+
+    if match_result['matched']:
+        theo_pos = [m['theo_2theta']  for m in match_result['matched']]
+        deltas   = [m['delta_2theta'] for m in match_result['matched']]
+        col_d = ['#3fb950' if abs(d)<0.1 else '#e3b341' if abs(d)<0.2 else '#f85149' for d in deltas]
+        ax2.bar(theo_pos, deltas, width=0.2, color=col_d, alpha=0.85)
+        ax2.axhline(0, color='#58a6ff', linewidth=0.8)
+        ax2.axhline( 0.3, color='#f85149', linewidth=0.6, linestyle=':', alpha=0.6)
+        ax2.axhline(-0.3, color='#f85149', linewidth=0.6, linestyle=':', alpha=0.6)
+        ax2.set_xlim(exp_2t[0], exp_2t[-1])
+        ax2.set_xlabel('2θ (degrees)', fontsize=10); ax2.set_ylabel('Δ2θ (°)', fontsize=10)
+        ax2.set_title('Peak Residuals  (green < 0.1°  yellow < 0.2°  red > 0.2°)', fontsize=9)
+    dark_style(fig, [ax1, ax2])
+    return fig_to_b64(fig, dpi=dpi)
+
+
+@app.route('/api/analyze-cif-xrdml', methods=['POST','OPTIONS'])
+def analyze_cif_xrdml():
+    """Accept XRDML+CIF, match peaks, return hkl table + match % + plot."""
+    if request.method == 'OPTIONS': return jsonify({}), 200
+    tolerance = float(request.form.get('tolerance', 0.3))
+
+    # Parse experimental file
+    xfile = request.files.get('xrdml_file')
+    if not xfile: return jsonify({'error':'No experimental file uploaded'}), 400
+    try:
+        raw = xfile.read(); fname = xfile.filename or ''
+        ext = fname.lower().rsplit('.',1)[-1] if '.' in fname else ''
+        if ext == 'xrdml':
+            exp_2t, exp_int = parse_xrdml(raw.decode('utf-8','ignore'))
+        else:
+            df = None
+            for sep in [',', '	', ' ', ';']:
+                try:
+                    df = pd.read_csv(StringIO(raw.decode('utf-8','ignore')), sep=sep,
+                                     skip_blank_lines=True, comment='#',
+                                     header=None, engine='python')
+                    df = df.select_dtypes(include=[np.number]).dropna()
+                    if df.shape[1] >= 2: break
+                except Exception: continue
+            if df is None or df.shape[1] < 2:
+                return jsonify({'error':'Cannot parse experimental file. Use XRDML or two-column CSV/TXT.'}), 400
+            exp_2t  = df.iloc[:,0].values.astype(float)
+            exp_int = df.iloc[:,1].values.astype(float)
+            mask = np.isfinite(exp_2t) & np.isfinite(exp_int) & (exp_int>=0)
+            exp_2t, exp_int = exp_2t[mask], exp_int[mask]
+    except Exception as e:
+        return jsonify({'error': f'Experimental file error: {e}'}), 400
+    if len(exp_2t) < 10:
+        return jsonify({'error': 'Too few data points in experimental file (< 10)'}), 400
+
+    # Parse CIF
+    cfile = request.files.get('cif_file')
+    if not cfile: return jsonify({'error':'No CIF file uploaded'}), 400
+    if not HAS_PYMATGEN:
+        return jsonify({'error':'pymatgen not installed. Run: pip install pymatgen'}), 400
+    try:
+        cif_content = cfile.read().decode('utf-8','ignore')
+        theo = compute_theoretical_from_cif(cif_content)
+    except Exception as e:
+        return jsonify({'error': f'CIF error: {e}'}), 400
+
+    # Match + plot — all inside try/except so errors return JSON not HTML
+    try:
+        result = match_peaks_cif(exp_2t, exp_int, theo['two_theta'],
+                                  theo['intensity'], theo['hkls'], tolerance)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Matching error: {e}'}), 400
+
+    try:
+        plot = make_cif_plot(exp_2t, exp_int, theo['two_theta'], theo['intensity'],
+                             result, theo['formula'], result['match_pct'], fname)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({'error': f'Plot error: {e}'}), 500
+
+    try:
+        state['last_cif_analysis'] = {
+            'exp_2t': exp_2t.tolist(), 'exp_int': exp_int.tolist(),
+            'theo_2t': theo['two_theta'].tolist(), 'theo_int': theo['intensity'].tolist(),
+            'result': result, 'formula': theo['formula'], 'filename': fname,
+        }
+    except Exception:
+        pass
+
+    return jsonify({
+        'success':           True,
+        'match_pct':         result['match_pct'],
+        'weighted_match_pct':result['weighted_match_pct'],
+        'n_matched':         result['n_matched'],
+        'n_theo_peaks':      result['n_theo_peaks'],
+        'n_exp_peaks':       result['n_exp_peaks'],
+        'formula':           theo['formula'],
+        'space_group':       theo['space_group'],
+        'matched_peaks':     result['matched'],
+        'unmatched_peaks':   result['unmatched_theoretical'],
+        'plot':              plot,
+    })
+
+
+@app.route('/api/export-cif-plot', methods=['GET','POST','OPTIONS'])
+def export_cif_plot():
+    """Return high-res PNG of last CIF analysis for download."""
+    if request.method == 'OPTIONS': return jsonify({}), 200
+    from flask import send_file
+    ca = state.get('last_cif_analysis')
+    if not ca: return jsonify({'error':'No analysis to export yet'}), 400
+    plot_b64 = make_cif_plot(
+        np.array(ca['exp_2t']), np.array(ca['exp_int']),
+        np.array(ca['theo_2t']), np.array(ca['theo_int']),
+        ca['result'], ca['formula'], ca['result']['match_pct'],
+        ca['filename'], high_res=True)
+    buf = BytesIO(base64.b64decode(plot_b64)); buf.seek(0)
+    ts  = datetime.now().strftime('%Y%m%d_%H%M%S')
+    return send_file(buf, mimetype='image/png', as_attachment=True,
+                     download_name=f'ANVI_CIF_Analysis_{ts}.png')
+
 
 # ─── Capabilities ─────────────────────────────────────────────────
 @app.route('/api/capabilities')
