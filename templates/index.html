@@ -1022,7 +1022,7 @@ tr:hover td{background:rgba(0,113,227,0.025)}
 </div><!-- end app-body -->
 
 <script>
-const BACKEND=window.BACKEND_URL||'http://localhost:5050';
+const BACKEND=window.BACKEND_URL||((location.hostname==='localhost'||location.hostname==='127.0.0.1')?'http://localhost:5050':location.origin);
 const API=BACKEND+'/api';
 
 // ─── NAV ──────────────────────────────────────────────────────────
