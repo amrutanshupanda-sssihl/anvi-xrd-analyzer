@@ -1,0 +1,19 @@
+capability,implemented,implementation,default_or_assumption,primary_validation_risk
+Peak detection,yes,scipy.signal.find_peaks,prominence and distance in normalized/sample units,step-size/noise sensitivity
+FWHM,partial,scipy.signal.peak_widths,width returned in samples,physical-unit error
+Peak center fitting,no,sample-grid peak index,no sub-grid fitting,quantization error
+Smoothing,yes,Savitzky-Golay,window derived from number of samples,step-size dependence
+Normalization,yes,max normalization,max intensity scaling,outlier/preferred-orientation sensitivity
+Common-grid interpolation,yes,numpy.interp,10-80 deg 701 points,resampling/truncation
+Phase classification,yes,RandomForest or MLP,random train/test split,leakage/calibration
+Probability output,yes,predict_proba,labeled confidence,uncalibrated probability
+PCA visualization,yes,StandardScaler plus PCA,up to 3 components,dataset-fit leakage if misused
+Pattern matching,yes,correlation/cosine/PCA,fixed grid,label-index plotting ambiguity
+Anomaly detection,yes,IsolationForest,contamination 0.05,undefined unknown distribution
+CIF simulation,yes,pymatgen XRDCalculator,CuKa,shared-simulator independence limitation
+CIF peak matching,yes,greedy one-to-one experimental assignment,0.3 deg tolerance,order/tolerance sensitivity
+COD acquisition,yes,COD CIF plus pymatgen,theoretical patterns,network/provenance
+Materials Project acquisition,partial,mp-api runtime import,dependency not pinned/API behavior,API reproducibility
+RRUFF acquisition,yes in train_real.py,remote RRUFF download,external availability/provenance
+Browser UI,yes,templates/index.html,single-page frontend,E2E coverage absent
+Automated tests,no,none,none,no regression protection
