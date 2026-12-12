@@ -510,10 +510,11 @@ def build_dataset(output_dir: Path, config: DatasetConfig) -> None:
     retrieved_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     with MPRester(api_key) as mpr:
-        try:
-            mp_database_version = str(mpr.get_database_version())
-        except Exception:
-            mp_database_version = "unknown"
+        mp_database_version = str(
+            getattr(mpr, "current_db_version", None)
+            or getattr(mpr, "db_version", None)
+            or "unknown"
+        )
 
         docs, selection_families = fetch_candidate_pool(mpr, config)
 
