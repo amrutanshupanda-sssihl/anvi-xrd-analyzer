@@ -98,3 +98,22 @@ The repository includes `xrd_model.pkl` and `xrd_database.pkl`. Their presence a
 - Defined unknown-phase anomaly evaluation
 - Independent experimental validation
 - Failure-case reporting
+
+
+## Additional critical findings
+
+### Persisted model/database are not loaded by documented launch paths
+
+`load_persisted_data()` is invoked only inside the `if __name__ == "__main__":` block of `app.py`. The README recommends `python run.py`, where `run.py` imports `app` and calls `app.run()` without invoking the loader. The `Procfile` uses `gunicorn app:app`, which likewise imports the module without executing the `__main__` block. Therefore the pre-seeded database/model can remain absent from in-memory state even when the pickle files exist. This is a functional deployment defect and must be fixed in the improved version without rewriting baseline benchmark results.
+
+### Cross-validation preprocessing leakage
+
+In `train_real.py`, `StandardScaler.fit_transform(X)` is applied before `cross_val_score`. Cross-validation therefore sees features standardized using statistics from all folds, including held-out folds. Publication validation must fit preprocessing within each training fold, e.g. through an sklearn `Pipeline`, and must additionally group descendants of each parent structure.
+
+### Peak-scorer target circularity and evaluation leakage
+
+The peak scorer labels positives using SciPy `find_peaks` on the same patterns and reports in-sample training accuracy. This evaluates agreement with a heuristic-generated target rather than independent ground truth and does not demonstrate discrimination of physically real reflections from noise. The validation framework will score peak detection directly against synthetic ground truth and independently measured/reference peaks.
+
+### Small-dataset accuracy is resubstitution accuracy
+
+For small datasets, both online and offline training paths can report accuracy computed on data used to fit the classifier. Such values are descriptive training accuracy only and must not be presented as generalization performance.
