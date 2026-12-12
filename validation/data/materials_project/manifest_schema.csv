@@ -1,0 +1,22 @@
+column,description,unit_or_format
+mp_id,Materials Project material identifier,string
+formula_pretty,Materials Project pretty formula,string
+formula_reduced,pymatgen reduced formula,string
+formula_anonymous,anonymous stoichiometric formula,string
+crystal_system,one of seven crystal systems,string
+space_group_symbol,international space-group symbol,string
+space_group_number,space-group number,1-230
+energy_above_hull_ev_atom,energy above convex hull,eV/atom
+is_stable,Materials Project stable flag,boolean
+is_metal,Materials Project metallic flag,boolean
+nsites,number of sites in retrieved structure,count
+density_g_cm3,density,g/cm3
+volume_a3,unit-cell volume,angstrom^3
+dimensionality,pymatgen Larsen dimensionality,0-3 or blank
+family_tags,inferred transparent tags,semicolon-separated
+selection_families,targeted query families contributing candidate,semicolon-separated
+database_ids,external database identifiers returned by MP,JSON
+retrieval_timestamp_utc,API retrieval time,ISO-8601 UTC
+mp_database_version,Materials Project database version,string
+cif_path,relative path to exported CIF,string
+cif_sha256,SHA-256 of exact CIF bytes,hex

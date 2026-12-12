@@ -1,0 +1,68 @@
+name: build-materials-project-dataset
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MP_API_KEY: ${{ secrets.MP_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Verify Materials Project credential is configured
+        shell: bash
+        run: |
+          if [ -z "$MP_API_KEY" ]; then
+            echo "Repository secret MP_API_KEY is not configured." >&2
+            exit 2
+          fi
+
+      - name: Install validation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r validation/requirements-validation.txt
+
+      - name: Run Phase 2 unit tests
+        run: python -m pytest -q validation/tests/test_materials_project_dataset.py
+
+      - name: Build 350-structure dataset
+        run: python -m validation.datasets.materials_project
+
+      - name: Validate manifest count and crystal-system balance
+        shell: python
+        run: |
+          import csv
+          from collections import Counter
+          from pathlib import Path
+
+          path = Path("validation/data/materials_project/manifest.csv")
+          rows = list(csv.DictReader(path.open(encoding="utf-8")))
+          counts = Counter(row["crystal_system"] for row in rows)
+          expected = {
+              "Cubic", "Tetragonal", "Orthorhombic", "Hexagonal",
+              "Trigonal", "Monoclinic", "Triclinic"
+          }
+          assert len(rows) == 350, f"Expected 350 structures, found {len(rows)}"
+          assert set(counts) == expected, counts
+          assert all(counts[s] == 50 for s in expected), counts
+          print("Crystal-system counts:", dict(sorted(counts.items())))
+
+      - name: Upload Phase 2 dataset artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: anvi-materials-project-phase2
+          path: |
+            validation/data/materials_project/cif/
+            validation/data/materials_project/manifest.csv
+            validation/data/materials_project/duplicates.csv
+            validation/data/materials_project/dataset_summary.json
+            validation/data/materials_project/cache/
+          retention-days: 30

@@ -15,3 +15,13 @@ env/
 # OS files
 .DS_Store
 Thumbs.db
+# ANVI validation generated datasets and API caches
+validation/data/materials_project/cache/
+validation/data/materials_project/cif/
+validation/data/materials_project/manifest.csv
+validation/data/materials_project/duplicates.csv
+validation/data/materials_project/dataset_summary.json
+
+# Local secrets
+.env
+.env.*
