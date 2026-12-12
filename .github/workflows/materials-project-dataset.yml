@@ -31,7 +31,7 @@ jobs:
           pip install -r validation/requirements-validation.txt
 
       - name: Run Phase 2 unit tests
-        run: pytest -q validation/tests/test_materials_project_dataset.py
+        run: python -m pytest -q validation/tests/test_materials_project_dataset.py
 
       - name: Build 350-structure dataset
         run: python -m validation.datasets.materials_project
