@@ -1,0 +1,22 @@
+method,path,implementation,scientific_role
+GET,/api/status,get_status,status/model metadata
+POST,/api/upload,upload_xrd,input parsing
+POST,/api/generate-demo,generate_demo,synthetic UI demonstration only
+POST,/api/detect-peaks,detect_peaks_api,peak detection/FWHM
+POST,/api/pca,pca_api,PCA visualization
+POST,/api/train,train_model,online phase/anomaly training
+POST,/api/predict,predict,phase classification
+POST,/api/find-matches,find_matches,pattern retrieval
+POST,/api/detect-anomaly,detect_anomaly,anomaly detection
+POST,/api/database/add,db_add,database mutation
+GET,/api/database/stats,db_stats,database summary
+POST,/api/database/clear,db_clear,database/model deletion
+GET,/api/database/export,db_export,database export
+POST,/api/database/import,db_import,database import
+POST,/api/query/cod,query_cod,COD acquisition and pymatgen simulation
+POST,/api/query/mp,query_mp,Materials Project acquisition
+POST,/api/analyze-cif-xrdml,analyze_cif_xrdml,CIF versus experimental XRDML comparison
+GET|POST,/api/export-cif-plot,export_cif_plot,plot export
+GET,/api/capabilities,capabilities,dependency/capability reporting
+GET,/,index,frontend
+GET,/health,health,service health
