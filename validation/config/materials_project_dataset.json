@@ -1,0 +1,16 @@
+{
+  "target_total": 350,
+  "target_per_crystal_system": 50,
+  "candidate_pool_per_crystal_system": 500,
+  "max_energy_above_hull_ev_atom": 0.1,
+  "max_sites": 200,
+  "include_gnome": false,
+  "random_seed": 20261212,
+  "structure_matcher": {
+    "ltol": 0.2,
+    "stol_angstrom": 0.3,
+    "angle_tol_deg": 5.0,
+    "primitive_cell": true,
+    "scale": true
+  }
+}
