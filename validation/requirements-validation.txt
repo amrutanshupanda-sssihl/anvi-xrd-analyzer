@@ -1,0 +1,10 @@
+pytest>=8
+numpy>=1.26
+scipy>=1.11
+pandas>=2.0
+scikit-learn>=1.4
+pymatgen>=2024.1
+mp-api>=0.45
+matplotlib>=3.8
+openpyxl>=3.1
+requests>=2.31
